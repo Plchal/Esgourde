@@ -1,0 +1,22 @@
+{
+  "name": "esgourde",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Git hooks and commit convention. The applications live in backend/ and mobile/.",
+  "scripts": {
+    "prepare": "husky",
+    "commit": "cz"
+  },
+  "config": {
+    "commitizen": {
+      "path": "cz-conventional-changelog"
+    }
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.3.0",
+    "@commitlint/config-conventional": "^21.3.0",
+    "commitizen": "^4.3.2",
+    "cz-conventional-changelog": "^3.3.0",
+    "husky": "^9.1.7"
+  }
+}
