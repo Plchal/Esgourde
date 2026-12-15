@@ -6,6 +6,7 @@ import {
 } from '@nestjs/platform-fastify';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module.js';
+import { ValidationPipe } from '@nestjs/common';
 
 /**
  * Builds the application with everything main.ts and the e2e tests share:
@@ -37,6 +38,14 @@ export async function createApp(): Promise<NestFastifyApplication> {
     .build();
   SwaggerModule.setup('docs', app, () =>
     SwaggerModule.createDocument(app, config),
+  );
+
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
   );
 
   app.enableShutdownHooks();
