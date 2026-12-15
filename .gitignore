@@ -1,1 +1,40 @@
+# =============================================================================
+# .gitignore — Common rules.
+# =============================================================================
+
+# --- Environment: secrets stay local --- #
 .env
+.env.*
+!.env.example
+
+# --- Subject --- #
+musicroom.md
+musicroom.pdf
+
+# --- Editors --- #
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# --- Operating systems --- #
+.DS_Store
+Thumbs.db
+
+# --- Logs --- #
+*.log
+
+# --- Node --- #
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# --- Nix --- #
+result
+result-*
+
+# --- Expo (mobile) --- #
+.expo/
+web-build/

@@ -1,0 +1,60 @@
+#!/usr/bin/env sh
+#
+# pre-commit — Rejects the commit when a secret is staged, or when the checks
+# of a project fail on its staged files.
+#
+# Husky runs this script with `sh -e`: a command substitution that fails would
+# abort it, hence the `|| true` on the grep.
+#
+
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+RESET='\033[0m'
+
+reject() {
+	printf "%b\n" "${RED}Commit rejected: $1${RESET}"
+	exit 1
+}
+
+STATUS=0
+
+step() {
+	label=$1
+	shift
+	if "$@"; then
+		printf "%b\n" "  ${GREEN}✓${RESET} ${label}"
+	else
+		printf "%b\n" "  ${RED}✗${RESET} ${label}"
+		STATUS=1
+	fi
+}
+
+# --- Secrets: always --- #
+printf "%b\n" "${YELLOW}› gitleaks${RESET}"
+if command -v gitleaks > /dev/null 2>&1; then
+	step "no secret staged" gitleaks git --pre-commit --staged --redact --no-banner .
+else
+	reject "gitleaks is not installed (you can use the command: nix develop .#dev)."
+fi
+
+# --- Each Node project with staged files --- #
+for project in backend mobile; do
+	[ -f "$project/package.json" ] || continue
+	STAGED=$(git diff --cached --name-only --diff-filter=ACMR -- "$project/" || true)
+	[ -n "$STAGED" ] || continue
+
+	if [ ! -d "$project/node_modules" ]; then
+		reject "the dependencies of $project are not installed. Run: make install"
+	fi
+
+	printf "%b\n" "${YELLOW}› ${project}${RESET}"
+	step "formatting" npm --prefix "$project" run --silent format:check
+	step "lint" npm --prefix "$project" run --silent lint
+	step "type checking" npm --prefix "$project" run --silent typecheck
+	step "unit tests" npm --prefix "$project" run --silent test
+done
+
+if [ "$STATUS" -ne 0 ]; then
+	reject "quality checks failed (make format fixes the formatting)."
+fi

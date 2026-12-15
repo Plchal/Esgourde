@@ -1,0 +1,22 @@
+# Dependabot — Opens a pull request a week when a dependency has an update.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/", "/backend"]
+    schedule:
+      interval: weekly
+    groups:
+      nestjs:
+        patterns: ["@nestjs/*"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directories: ["/backend"]
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule:
+      interval: weekly

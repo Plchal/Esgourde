@@ -1,0 +1,103 @@
+# =============================================================================
+# CI — Runs on every pull request and on every push to main and dev.
+#
+#   secrets  no secret in the files nor in the git history
+#   commits  Conventional Commits (pull requests only)
+#   backend  format, lint, types, tests and coverage
+#   stack    `make` from a fresh clone, then a short load test
+#
+# Make each job a required status check in the branch protection of main and
+# dev, so that a failing job blocks the merge.
+# =============================================================================
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main, dev]
+  push:
+    branches: [main, dev]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: 24
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
+
+jobs:
+
+  # --- No secret in the files nor in the git history --- #
+  secrets:
+    name: Secrets (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        run: docker run --rm -v "$PWD":/repo $GITLEAKS_IMAGE git --redact --verbose /repo
+
+  # --- Every commit of the pull request follows Conventional Commits --- #
+  commits:
+    name: Commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - run: npm ci
+      - name: commitlint
+        run: >
+          npx commitlint
+          --from ${{ github.event.pull_request.base.sha }}
+          --to ${{ github.event.pull_request.head.sha }}
+          --verbose
+
+  # --- Backend: format, lint, types, tests and coverage --- #
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:cov
+      - run: npm run test:e2e
+      - run: npm run build
+
+  # --- The whole stack starts with `make`, as from a fresh clone --- #
+  stack:
+    name: Stack (make)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: make
+        run: make
+      - name: Load test (smoke)
+        run: make load
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Stop
+        if: always()
+        run: docker compose down --volumes
