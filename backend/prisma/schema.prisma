@@ -1,0 +1,431 @@
+// =============================================================================
+// schema.prisma — Esgourde data model.
+//
+// First draft, to be discussed by the team. The constraints Prisma cannot
+// express (CHECK, case-insensitive uniqueness, one friendship per pair) are
+// added by hand in the migration SQL.
+//
+// Conventions: UUID primary keys, camelCase in TypeScript, snake_case in
+// PostgreSQL (@map / @@map), timestamps with time zone.
+// =============================================================================
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  // The client is compiled with the rest of src/: its imports must point to
+  // the .js files that tsc emits, not to the .ts sources.
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// =============================================================================
+// Enums
+// =============================================================================
+
+/// Who can find an event or a playlist.
+enum Visibility {
+  PUBLIC // everyone (default)
+  PRIVATE // invited users only
+
+  @@map("visibility")
+}
+
+/// Who can vote in an event.
+enum VoteLicense {
+  EVERYONE // default
+  INVITED_ONLY
+  LOCATION_AND_TIME // users inside the area, during the time slot
+
+  @@map("vote_license")
+}
+
+/// Who can edit a playlist.
+enum EditLicense {
+  EVERYONE // default
+  INVITED_ONLY
+
+  @@map("edit_license")
+}
+
+enum FriendshipStatus {
+  PENDING
+  ACCEPTED
+
+  @@map("friendship_status")
+}
+
+enum AuthProvider {
+  GOOGLE
+
+  @@map("auth_provider")
+}
+
+enum EmailTokenPurpose {
+  VERIFY_EMAIL
+  RESET_PASSWORD
+
+  @@map("email_token_purpose")
+}
+
+enum Platform {
+  ANDROID
+  IOS
+  WEB
+
+  @@map("platform")
+}
+
+enum EventTrackStatus {
+  QUEUED
+  PLAYING
+  PLAYED
+
+  @@map("event_track_status")
+}
+
+// =============================================================================
+// Users and authentication
+// =============================================================================
+
+model User {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  /// Unique without regard to case (index added in the migration SQL).
+  email           String    @unique
+  /// Null for an account created with Google only.
+  passwordHash    String?   @map("password_hash")
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  profile                Profile?
+  oauthAccounts          OAuthAccount[]
+  refreshTokens          RefreshToken[]
+  emailTokens            EmailToken[]
+  devices                Device[]
+  musicGenres            UserGenre[]
+  sentFriendRequests     Friendship[]   @relation("requester")
+  receivedFriendRequests Friendship[]   @relation("addressee")
+
+  ownedEvents     Event[]
+  eventMembers    EventMember[]
+  suggestedTracks EventTrack[]
+  votes           Vote[]
+
+  ownedPlaylists  Playlist[]
+  playlistMembers PlaylistMember[]
+  addedTracks     PlaylistTrack[]
+
+  uploadedTracks Track[]
+
+  @@map("users")
+}
+
+/// The three visibility levels of the subject are fixed by column: the API
+/// returns a column only to the users allowed to see it.
+model Profile {
+  userId String @id @map("user_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // --- Public --- //
+  displayName String  @map("display_name") @db.VarChar(50)
+  avatarKey   String? @map("avatar_key") /// object key in the S3 storage
+  bio         String? @db.VarChar(500)
+
+  // --- Friends only --- //
+  firstName String? @map("first_name") @db.VarChar(100)
+  lastName  String? @map("last_name") @db.VarChar(100)
+  city      String? @db.VarChar(100)
+
+  // --- Private: only the user --- //
+  birthDate DateTime? @map("birth_date") @db.Date
+  phone     String?   @db.VarChar(30)
+
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("profiles")
+}
+
+/// A Google account linked to a user. One user can link several providers,
+/// and a provider account belongs to a single user.
+model OAuthAccount {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  userId         String       @map("user_id") @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider       AuthProvider
+  providerUserId String       @map("provider_user_id") /// Google's `sub`
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz
+
+  @@unique([provider, providerUserId])
+  @@unique([userId, provider])
+  @@map("oauth_accounts")
+}
+
+/// Refresh tokens, with rotation: each use replaces the token with a new one of
+/// the same family. Reusing an old token revokes the whole family (theft).
+model RefreshToken {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId  String?   @map("device_id") @db.Uuid
+  device    Device?   @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  /// SHA-256 of the token: the token itself is never stored.
+  tokenHash String    @unique @map("token_hash")
+  familyId  String    @map("family_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+/// Single-use tokens sent by mail: email validation and password reset.
+model EmailToken {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  userId    String            @map("user_id") @db.Uuid
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose   EmailTokenPurpose
+  tokenHash String            @unique @map("token_hash")
+  expiresAt DateTime          @map("expires_at") @db.Timestamptz
+  usedAt    DateTime?         @map("used_at") @db.Timestamptz
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([userId, purpose])
+  @@map("email_tokens")
+}
+
+/// A device attached to an account. The app generates `installationId` at its
+/// first launch. The platform, model and version also go into the action logs.
+model Device {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  installationId String   @map("installation_id")
+  platform       Platform
+  model          String   @db.VarChar(100)
+  appVersion     String   @map("app_version") @db.VarChar(30)
+  lastSeenAt     DateTime @default(now()) @map("last_seen_at") @db.Timestamptz
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  refreshTokens RefreshToken[]
+
+  @@unique([userId, installationId])
+  @@map("devices")
+}
+
+// =============================================================================
+// Social: friends and music preferences
+// =============================================================================
+
+/// A friend request, then a friendship once accepted. Only one row per pair of
+/// users, whatever the direction (index added in the migration SQL).
+model Friendship {
+  requesterId String           @map("requester_id") @db.Uuid
+  requester   User             @relation("requester", fields: [requesterId], references: [id], onDelete: Cascade)
+  addresseeId String           @map("addressee_id") @db.Uuid
+  addressee   User             @relation("addressee", fields: [addresseeId], references: [id], onDelete: Cascade)
+  status      FriendshipStatus @default(PENDING)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz
+  acceptedAt  DateTime?        @map("accepted_at") @db.Timestamptz
+
+  @@id([requesterId, addresseeId])
+  @@index([addresseeId, status])
+  @@map("friendships")
+}
+
+model Genre {
+  id     Int         @id @default(autoincrement())
+  name   String      @unique @db.VarChar(50)
+  users  UserGenre[]
+  tracks Track[]
+
+  @@map("genres")
+}
+
+/// The music preferences of a user.
+model UserGenre {
+  userId  String @map("user_id") @db.Uuid
+  user    User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  genreId Int    @map("genre_id")
+  genre   Genre  @relation(fields: [genreId], references: [id], onDelete: Cascade)
+
+  @@id([userId, genreId])
+  @@index([genreId])
+  @@map("user_genres")
+}
+
+// =============================================================================
+// Catalogue
+// =============================================================================
+
+model Track {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  title        String   @db.VarChar(200)
+  artist       String   @db.VarChar(200)
+  album        String?  @db.VarChar(200)
+  durationMs   Int      @map("duration_ms")
+  /// Object key of the converted audio file in the S3 storage.
+  storageKey   String   @unique @map("storage_key")
+  genreId      Int?     @map("genre_id")
+  genre        Genre?   @relation(fields: [genreId], references: [id], onDelete: SetNull)
+  uploadedById String?  @map("uploaded_by_id") @db.Uuid
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  eventTracks    EventTrack[]
+  playlistTracks PlaylistTrack[]
+
+  // Approximate search on the title and the artist (pg_trgm).
+  @@index([title(ops: raw("gin_trgm_ops"))], type: Gin, map: "tracks_title_trgm_idx")
+  @@index([artist(ops: raw("gin_trgm_ops"))], type: Gin, map: "tracks_artist_trgm_idx")
+  @@map("tracks")
+}
+
+// =============================================================================
+// Music Track Vote
+// =============================================================================
+
+model Event {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  name        String      @db.VarChar(100)
+  description String?     @db.VarChar(1000)
+  ownerId     String      @map("owner_id") @db.Uuid
+  owner       User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  visibility  Visibility  @default(PUBLIC)
+  voteLicense VoteLicense @default(EVERYONE) @map("vote_license")
+
+  // Used only with LOCATION_AND_TIME (CHECK added in the migration SQL).
+  latitude     Float?    @db.DoublePrecision
+  longitude    Float?    @db.DoublePrecision
+  radiusMeters Int?      @map("radius_meters")
+  voteStartsAt DateTime? @map("vote_starts_at") @db.Timestamptz
+  voteEndsAt   DateTime? @map("vote_ends_at") @db.Timestamptz
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  members EventMember[]
+  queue   EventTrack[]
+
+  @@index([visibility, createdAt])
+  @@index([ownerId])
+  @@map("events")
+}
+
+/// The invited users. They can find a private event, and vote when the
+/// license is INVITED_ONLY.
+model EventMember {
+  eventId   String   @map("event_id") @db.Uuid
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invitedAt DateTime @default(now()) @map("invited_at") @db.Timestamptz
+
+  @@id([eventId, userId])
+  @@index([userId])
+  @@map("event_members")
+}
+
+/// A track in the queue of an event. `score` is the number of votes, kept in
+/// step with the Vote table inside the same transaction: the queue is sorted
+/// on it without counting the votes again.
+model EventTrack {
+  id            String           @id @default(uuid(7)) @db.Uuid
+  eventId       String           @map("event_id") @db.Uuid
+  event         Event            @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  trackId       String           @map("track_id") @db.Uuid
+  track         Track            @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  suggestedById String?          @map("suggested_by_id") @db.Uuid
+  suggestedBy   User?            @relation(fields: [suggestedById], references: [id], onDelete: SetNull)
+  status        EventTrackStatus @default(QUEUED)
+  score         Int              @default(0)
+  addedAt       DateTime         @default(now()) @map("added_at") @db.Timestamptz
+  playedAt      DateTime?        @map("played_at") @db.Timestamptz
+
+  votes Vote[]
+
+  // A track is queued at most once per event (partial unique index in the
+  // migration SQL): two users suggesting it at the same time get one row.
+  // The queue: most votes first, then the oldest suggestion.
+  @@index([eventId, status, score(sort: Desc), addedAt])
+  @@map("event_tracks")
+}
+
+/// One vote per user and per queued track: the primary key rejects a second
+/// vote, even when two requests arrive at the same time.
+model Vote {
+  eventTrackId String     @map("event_track_id") @db.Uuid
+  eventTrack   EventTrack @relation(fields: [eventTrackId], references: [id], onDelete: Cascade)
+  userId       String     @map("user_id") @db.Uuid
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz
+
+  @@id([eventTrackId, userId])
+  @@index([userId])
+  @@map("votes")
+}
+
+// =============================================================================
+// Music Playlist Editor
+// =============================================================================
+
+/// `version` goes up by one on every change. A client sends the version it
+/// knows: if another user changed the playlist meanwhile, the change is
+/// rejected (optimistic locking) and the client reloads the playlist.
+model Playlist {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  name        String      @db.VarChar(100)
+  description String?     @db.VarChar(1000)
+  ownerId     String      @map("owner_id") @db.Uuid
+  owner       User        @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  visibility  Visibility  @default(PUBLIC)
+  editLicense EditLicense @default(EVERYONE) @map("edit_license")
+  version     Int         @default(0)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime    @updatedAt @map("updated_at") @db.Timestamptz
+
+  members PlaylistMember[]
+  tracks  PlaylistTrack[]
+
+  @@index([visibility, updatedAt])
+  @@index([ownerId])
+  @@map("playlists")
+}
+
+/// The invited users. They can see a private playlist, and edit it when the
+/// license is INVITED_ONLY.
+model PlaylistMember {
+  playlistId String   @map("playlist_id") @db.Uuid
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  userId     String   @map("user_id") @db.Uuid
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  invitedAt  DateTime @default(now()) @map("invited_at") @db.Timestamptz
+
+  @@id([playlistId, userId])
+  @@index([userId])
+  @@map("playlist_members")
+}
+
+/// A track at a position of a playlist. `position` is a fractional index
+/// (a string sorted in byte order, "a0" < "a0V" < "a1"): moving a track only
+/// rewrites its own row, never the positions of the others.
+model PlaylistTrack {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  playlistId String   @map("playlist_id") @db.Uuid
+  playlist   Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  trackId    String   @map("track_id") @db.Uuid
+  track      Track    @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  position   String   @db.VarChar(64)
+  addedById  String?  @map("added_by_id") @db.Uuid
+  addedBy    User?    @relation(fields: [addedById], references: [id], onDelete: SetNull)
+  addedAt    DateTime @default(now()) @map("added_at") @db.Timestamptz
+
+  @@unique([playlistId, position])
+  @@index([trackId])
+  @@map("playlist_tracks")
+}

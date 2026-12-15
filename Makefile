@@ -87,10 +87,28 @@ dev: env ## Starts the services in Docker and the backend on the host, in watch 
 	$(COMPOSE) stop backend
 	$(COMPOSE) up --detach --wait postgres redis rustfs mailpit
 	$(COMPOSE) run --rm rustfs-init
+	$(COMPOSE) run --rm --build migrate
 	@set -a; . ./.env; set +a; \
 	STORAGE_ENDPOINT=http://localhost:$$STORAGE_PORT SMTP_HOST=localhost \
 	REDIS_URL=redis://:$$REDIS_PASSWORD@localhost:$$REDIS_PORT \
 	npm --prefix backend run start:dev
+
+# --- Database --- #
+
+.PHONY: migration
+migration: ## Creates and applies a migration from the schema (make migration n=add_x)
+	@test -n "$(n)" || { echo "Name the migration: make migration n=<name>"; exit 1; }
+	npm --prefix backend run db:migrate -- --name $(n)
+
+.PHONY: migrate
+migrate: ## Applies the pending migrations to the local database
+	npm --prefix backend run db:deploy
+
+.PHONY: studio
+studio: ## Opens Prisma Studio, to browse the database
+	npm --prefix backend run db:studio
+
+# --- Quality --- #
 
 .PHONY: lint
 lint: ## Lints the code

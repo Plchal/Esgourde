@@ -91,6 +91,18 @@ services:
       - "${SMTP_PORT}:1025"
       - "${MAILPIT_UI_PORT}:8025"
 
+  # --- Migrations: one-shot job, applies the Prisma migrations --- #
+  migrate:
+    build:
+      context: ./backend
+      target: migrate
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
   # --- Backend: NestJS API and WebSockets --- #
   backend:
     build:
@@ -114,6 +126,8 @@ services:
       redis:
         condition: service_healthy
       rustfs-init:
+        condition: service_completed_successfully
+      migrate:
         condition: service_completed_successfully
       mailpit:
         condition: service_started

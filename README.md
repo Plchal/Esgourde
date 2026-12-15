@@ -35,6 +35,16 @@ make check     # format, lint, types, tests, couverture, e2e, gitleaks : comme l
 make load      # test de charge k6 sur la stack lancée
 ```
 
+Base de données (le schéma est dans [backend/prisma/schema.prisma](backend/prisma/schema.prisma)) :
+
+```bash
+make migration n=add_x   # crée et applique une migration à partir du schéma
+make migrate             # applique les migrations en attente
+make studio              # parcourt la base avec Prisma Studio
+```
+
+Avec `make`, les migrations sont appliquées automatiquement au démarrage, avant le backend.
+
 Les commits suivent [Conventional Commits](https://conventionalcommits.org) (`npm run commit` pour être guidé). Avant chaque commit, un hook vérifie qu'aucun secret n'est indexé et lance les contrôles du projet modifié.
 
 ## CI/CD

@@ -1,8 +1,9 @@
 # =============================================================================
 # Backend image — NestJS on Fastify.
 #
-# Three stages: the dependencies, the build, and a slim runtime image that only
-# holds the production dependencies and the compiled code.
+# Stages: the dependencies, the build, a slim runtime image that only holds the
+# production dependencies and the compiled code, and `migrate`, a one-shot
+# image that applies the Prisma migrations before the backend starts.
 # =============================================================================
 
 ARG NODE_VERSION=24
@@ -10,13 +11,19 @@ ARG NODE_VERSION=24
 # --- Dependencies --- #
 FROM node:${NODE_VERSION}-trixie-slim AS deps
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY package.json package-lock.json prisma.config.ts ./
+COPY prisma ./prisma
+# npm ci runs `prisma generate` (postinstall): it needs the schema.
 RUN npm ci
+
+# --- Migrations --- #
+FROM deps AS migrate
+CMD ["npx", "prisma", "migrate", "deploy"]
 
 # --- Build --- #
 FROM deps AS build
 COPY . .
-RUN npm run build && npm prune --omit=dev
+RUN npm run build && npm prune --omit=dev --ignore-scripts
 
 # --- Runtime --- #
 FROM node:${NODE_VERSION}-trixie-slim AS runtime
