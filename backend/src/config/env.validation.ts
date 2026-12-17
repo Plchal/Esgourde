@@ -3,6 +3,7 @@ import {
   IsInt,
   IsNotEmpty,
   IsString,
+  IsUrl,
   MinLength,
   validateSync,
 } from 'class-validator';
@@ -22,6 +23,20 @@ export class EnvironmentVariables {
 
   @IsInt()
   BACKEND_PORT: number;
+
+  @IsString()
+  @IsNotEmpty()
+  SMTP_HOST: string;
+
+  @IsInt()
+  SMTP_PORT: number;
+
+  @IsString()
+  @IsNotEmpty()
+  MAIL_FROM: string;
+
+  @IsUrl({ require_tld: false })
+  PUBLIC_URL: string;
 }
 
 export function validate(

@@ -17,6 +17,11 @@ export default defineConfig({
       JWT_ACCESS_SECRET: 'x'.repeat(32),
       JWT_REFRESH_SECRET: 'y'.repeat(32),
       BACKEND_PORT: '3000',
+      SMTP_HOST: 'localhost',
+      SMTP_PORT: '1025',
+      MAIL_FROM: 'Esgourde <no-reply@esgourde.local>',
+      PUBLIC_URL: 'http://localhost:3000',
+      
     },
   },
 });
