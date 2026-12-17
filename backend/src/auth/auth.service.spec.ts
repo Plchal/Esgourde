@@ -3,6 +3,7 @@ import { verify } from 'argon2';
 import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
+import { EmailVerificationService } from './email-verification.service.js';
 
 const dto = {
   email: 'alice@example.com',
@@ -13,7 +14,9 @@ const dto = {
 function setup() {
   const create = vi.fn();
   const prisma = { user: { create } } as unknown as PrismaService;
-  return { service: new AuthService(prisma), create };
+  const send = vi.fn();
+  const emailVerification = { send } as unknown as EmailVerificationService;
+  return { service: new AuthService(prisma, emailVerification), create, send };
 }
 
 describe('AuthService.register', () => {

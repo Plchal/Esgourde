@@ -1,8 +1,9 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { hash } from 'argon2';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { EmailVerificationService } from './email-verification.service.js';
 
 export interface RegisteredUser {
   id: string;
@@ -12,13 +13,32 @@ export interface RegisteredUser {
 
 @Injectable()
 export class AuthService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(AuthService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly emailVerification: EmailVerificationService,
+  ) {}
 
   async register(dto: RegisterDto): Promise<RegisteredUser> {
     const passwordHash = await hash(dto.password);
+    const user = await this.createUser(dto, passwordHash);
 
     try {
-      const user = await this.prisma.user.create({
+      await this.emailVerification.send(user);
+    } catch (error) {
+      this.logger.error(
+        `Could not send the verification mail of user ${user.id}`,
+        error instanceof Error ? error.stack : undefined,
+      );
+    }
+
+    return { id: user.id, email: user.email, displayName: dto.displayName };
+  }
+
+  private async createUser(dto: RegisterDto, passwordHash: string) {
+    try {
+      return await this.prisma.user.create({
         data: {
           email: dto.email,
           passwordHash,
@@ -26,7 +46,6 @@ export class AuthService {
         },
         select: { id: true, email: true },
       });
-      return { id: user.id, email: user.email, displayName: dto.displayName };
     } catch (error) {
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
