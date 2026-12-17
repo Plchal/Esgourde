@@ -19,6 +19,8 @@ PROJECTS	:= $(wildcard backend mobile)
 
 GITLEAKS_IMAGE	:= ghcr.io/gitleaks/gitleaks:v8.30.1
 K6_IMAGE	:= grafana/k6:2.4.0
+# The e2e tests run on their own database, never on the development one.
+TEST_DB		:= esgourde_test
 
 GREEN		:= \033[0;32m
 YELLOW		:= \033[0;33m
@@ -134,9 +136,25 @@ test: ## Runs the unit tests
 cov: ## Runs the unit tests with coverage
 	$(call npm_each,test:cov)
 
+.PHONY: test-db
+test-db: env ## Creates the test database if needed and applies the migrations to it
+	$(COMPOSE) up --detach --wait postgres
+	@# The quoted part runs inside the container, with its own POSTGRES_USER.
+	$(COMPOSE) exec -T postgres sh -c 'psql -U "$$POSTGRES_USER" -d postgres -tAc \
+		"SELECT 1 FROM pg_database WHERE datname = '\''$(TEST_DB)'\''" | grep -q 1 \
+		|| createdb -U "$$POSTGRES_USER" $(TEST_DB)'
+	@. ./.env; \
+	DATABASE_URL=postgresql://$$POSTGRES_USER:$$POSTGRES_PASSWORD@localhost:$$POSTGRES_PORT/$(TEST_DB) \
+	npm --prefix backend run --silent db:deploy
+
 .PHONY: e2e
-e2e: ## Runs the end-to-end tests
-	$(call npm_each,test:e2e)
+e2e: test-db ## Runs the end-to-end tests, on the test database
+	@. ./.env; \
+	export TEST_DATABASE_URL=postgresql://$$POSTGRES_USER:$$POSTGRES_PASSWORD@localhost:$$POSTGRES_PORT/$(TEST_DB); \
+	for p in $(PROJECTS); do \
+		printf "$(YELLOW)› %s: npm run test:e2e$(RESET)\n" "$$p"; \
+		npm --prefix $$p run test:e2e --if-present || exit 1; \
+	done
 
 .PHONY: check
 check: format-check lint typecheck cov e2e secrets ## Everything the CI runs, before a push

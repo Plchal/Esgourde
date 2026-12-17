@@ -70,6 +70,24 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # A throwaway database for the e2e tests: it only lives during the job, so
+    # its password is not a secret.
+    services:
+      postgres:
+        image: postgres:17.12-alpine3.24
+        env:
+          POSTGRES_USER: esgourde
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: esgourde_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U esgourde"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql://esgourde:ci-only@localhost:5432/esgourde_test
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -82,6 +100,10 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:cov
+      - name: Migrate the test database
+        run: npx prisma migrate deploy
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
       - run: npm run test:e2e
       - run: npm run build
 
