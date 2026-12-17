@@ -20,6 +20,27 @@ make
 
 `make help` liste toutes les commandes.
 
+
+## NestJs
+Dans NestJs, la norme veux que chaque fonctionnalité vit dans son propre dossier sous `src/` et chaque fichier a son rôle:
+
+Exemple pour l'authentification :
+
+src/auth/
+├── auth.module.ts        ← déclare la fonctionnalité
+├── auth.controller.ts    ← reçoit les requêtes HTTP
+├── auth.service.ts       ← contient la logique
+├── auth.service.spec.ts  ← teste le service
+└── dto/
+    └── register.dto.ts   ← décrit les données d'une requête
+
+La CLI de NestJS peut créer ces fichiers et les relier toute seule. Depuis backend/ :
+
+npx nest generate module <nom>
+npx nest generate service <nom>
+npx nest generate controller <nom>
+
+
 ## Développer
 
 Le shell Nix fournit Node.js et les outils (gitleaks, k6, ffmpeg, psql, redis-cli) :

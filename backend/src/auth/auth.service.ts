@@ -1,0 +1,40 @@
+import { ConflictException, Injectable } from '@nestjs/common';
+import { hash } from 'argon2';
+import { Prisma } from '../generated/prisma/client.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { RegisterDto } from './dto/register.dto.js';
+
+export interface RegisteredUser {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+@Injectable()
+export class AuthService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async register(dto: RegisterDto): Promise<RegisteredUser> {
+    const passwordHash = await hash(dto.password);
+
+    try {
+      const user = await this.prisma.user.create({
+        data: {
+          email: dto.email,
+          passwordHash,
+          profile: { create: { displayName: dto.displayName } },
+        },
+        select: { id: true, email: true },
+      });
+      return { id: user.id, email: user.email, displayName: dto.displayName };
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException('This email is already used.');
+      }
+      throw error;
+    }
+  }
+}
