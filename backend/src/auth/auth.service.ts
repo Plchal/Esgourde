@@ -1,14 +1,26 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { hash } from 'argon2';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import { hash, verify } from 'argon2';
 import { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { EmailVerificationService } from './email-verification.service.js';
+import { LoginDto } from './dto/login.dto.js';
 
 export interface RegisteredUser {
   id: string;
   email: string;
   displayName: string;
+}
+
+export interface LoginResult {
+  accessToken: string;
 }
 
 @Injectable()
@@ -18,7 +30,10 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly emailVerification: EmailVerificationService,
+    private readonly jwt: JwtService,
   ) {}
+
+  private readonly dummyHash = hash('not-the-password-of-anyone');
 
   async register(dto: RegisterDto): Promise<RegisteredUser> {
     const passwordHash = await hash(dto.password);
@@ -34,6 +49,26 @@ export class AuthService {
     }
 
     return { id: user.id, email: user.email, displayName: dto.displayName };
+  }
+
+  async login(dto: LoginDto): Promise<LoginResult> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: dto.email },
+      select: { id: true, passwordHash: true, emailVerifiedAt: true },
+    });
+
+    const passwordHash = user?.passwordHash ?? (await this.dummyHash);
+    const passwordOk = await verify(passwordHash, dto.password);
+    if (!user?.passwordHash || !passwordOk) {
+      throw new UnauthorizedException('Invalid email or password.');
+    }
+
+    if (!user.emailVerifiedAt) {
+      throw new ForbiddenException('Verify your email address first.');
+    }
+
+    const accessToken = await this.jwt.signAsync({ sub: user.id });
+    return { accessToken };
   }
 
   private async createUser(dto: RegisterDto, passwordHash: string) {

@@ -4,6 +4,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import { AuthService } from './auth.service.js';
 import { EmailVerificationService } from './email-verification.service.js';
+import type { JwtService } from '@nestjs/jwt';
 
 const dto = {
   email: 'alice@example.com',
@@ -16,7 +17,12 @@ function setup() {
   const prisma = { user: { create } } as unknown as PrismaService;
   const send = vi.fn();
   const emailVerification = { send } as unknown as EmailVerificationService;
-  return { service: new AuthService(prisma, emailVerification), create, send };
+  const jwt = { signAsync: vi.fn() } as unknown as JwtService;
+  return {
+    service: new AuthService(prisma, emailVerification, jwt),
+    create,
+    send,
+  };
 }
 
 describe('AuthService.register', () => {

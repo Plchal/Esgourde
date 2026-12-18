@@ -14,12 +14,19 @@ import {
   ApiOkResponse,
   ApiTags,
   ApiAcceptedResponse,
+  ApiUnauthorizedResponse,
+  ApiForbiddenResponse,
 } from '@nestjs/swagger';
-import { AuthService, type RegisteredUser } from './auth.service.js';
+import {
+  AuthService,
+  type RegisteredUser,
+  type LoginResult,
+} from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import { ResendVerificationDto } from './dto/resend-verification.dto.js';
 import { EmailVerificationService } from './email-verification.service.js';
+import { LoginDto } from './dto/login.dto.js';
 
 @ApiTags('auth')
 @Controller('auth')
@@ -60,5 +67,14 @@ export class AuthController {
     return {
       message: 'If this account needs it, a new link has been sent by mail.',
     };
+  }
+
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ description: 'The access token of the user.' })
+  @ApiUnauthorizedResponse({ description: 'Invalid email or password.' })
+  @ApiForbiddenResponse({ description: 'The email is not verified yet.' })
+  login(@Body() dto: LoginDto): Promise<LoginResult> {
+    return this.auth.login(dto);
   }
 }
