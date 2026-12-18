@@ -1,14 +1,24 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Query,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiOkResponse,
   ApiTags,
+  ApiAcceptedResponse,
 } from '@nestjs/swagger';
 import { AuthService, type RegisteredUser } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
+import { ResendVerificationDto } from './dto/resend-verification.dto.js';
 import { EmailVerificationService } from './email-verification.service.js';
 
 @ApiTags('auth')
@@ -35,5 +45,20 @@ export class AuthController {
   ): Promise<{ message: string }> {
     await this.emailVerification.verify(token);
     return { message: 'Your email address is verified.' };
+  }
+
+  @Post('resend-verification')
+  @HttpCode(HttpStatus.ACCEPTED)
+  @ApiAcceptedResponse({
+    description: 'A new link is sent if the account needs one.',
+  })
+  @ApiBadRequestResponse({ description: 'The email is invalid.' })
+  async resendVerification(
+    @Body() { email }: ResendVerificationDto,
+  ): Promise<{ message: string }> {
+    await this.emailVerification.resend(email);
+    return {
+      message: 'If this account needs it, a new link has been sent by mail.',
+    };
   }
 }

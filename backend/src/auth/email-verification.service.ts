@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomBytes } from 'node:crypto';
 import { EnvironmentVariables } from '../config/env.validation.js';
@@ -6,7 +6,7 @@ import { EmailTokenPurpose } from '../generated/prisma/client.js';
 import { MailService } from '../mail/mail.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
-const TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000; // 24h
 
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -14,6 +14,7 @@ export function hashToken(token: string): string {
 
 @Injectable()
 export class EmailVerificationService {
+  private readonly logger = new Logger(EmailVerificationService.name);
   private readonly publicUrl: string;
 
   constructor(
@@ -88,6 +89,23 @@ export class EmailVerificationService {
         },
         data: { usedAt: now },
       });
+    });
+  }
+
+  async resend(email: string): Promise<void> {
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, email: true, emailVerifiedAt: true },
+    });
+    if (!user || user.emailVerifiedAt) {
+      return;
+    }
+
+    this.send(user).catch((error: unknown) => {
+      this.logger.error(
+        `Could not send the verification mail of user ${user.id}`,
+        error instanceof Error ? error.stack : undefined,
+      );
     });
   }
 }
