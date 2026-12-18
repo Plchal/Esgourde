@@ -74,4 +74,36 @@ describe('AuthService.register', () => {
 
     await expect(service.register(dto)).rejects.toBe(error);
   });
+
+  it('mails the verification link to the new user', async () => {
+    const { service, create, send } = setup();
+    create.mockResolvedValue({ id: 'user-1', email: dto.email });
+
+    await service.register(dto);
+
+    expect(send).toHaveBeenCalledWith({ id: 'user-1', email: dto.email });
+  });
+
+  it('keeps the account when the mail fails', async () => {
+    const { service, create, send } = setup();
+    create.mockResolvedValue({ id: 'user-1', email: dto.email });
+    send.mockRejectedValue(new Error('SMTP down'));
+
+    await expect(service.register(dto)).resolves.toMatchObject({
+      id: 'user-1',
+    });
+  });
+
+  it('sends no mail when the email is already used', async () => {
+    const { service, create, send } = setup();
+    create.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+      }),
+    );
+
+    await expect(service.register(dto)).rejects.toThrow(ConflictException);
+    expect(send).not.toHaveBeenCalled();
+  });
 });
